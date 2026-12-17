@@ -1,0 +1,1218 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>AURA-X1 | 旗艦級雙線圈現代電吉他 3D 互動展示</title>
+    <!-- 載入 Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- 載入 Google Fonts: Inter & Noto Sans TC -->
+    <!-- 載入 Three.js 核心與附加元件 (OrbitControls, Post-Processing, RoomEnvironment) -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/environments/RoomEnvironment.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/postprocessing/EffectComposer.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/postprocessing/RenderPass.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/postprocessing/ShaderPass.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/shaders/CopyShader.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/shaders/LuminosityHighPassShader.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/postprocessing/UnrealBloomPass.js"></script>
+    <!-- 載入 Tone.js 用於互動撥弦音效 -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/tone/14.8.49/Tone.js"></script>
+
+    <style>
+        body {
+            font-family: 'Inter', 'Noto Sans TC', sans-serif;
+            background-color: #09090b;
+            color: #f4f4f5;
+            overflow-x: hidden;
+        }
+        /* 固定背景 3D 畫布 */
+        #canvas-container {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100vw;
+            height: 100vh;
+            z-index: 1;
+            pointer-events: auto;
+        }
+        /* 內容捲動層，確保文字可讀且不阻擋必要互動 */
+        .scroll-content {
+            position: relative;
+            z-index: 10;
+            pointer-events: none;
+        }
+        .interactive-panel {
+            pointer-events: auto;
+        }
+        /* 3D 空間標註 (CSS2D 模擬) */
+        .annotation-label {
+            position: absolute;
+            transform: translate(-50%, -50%);
+            background: rgba(15, 23, 42, 0.85);
+            backdrop-filter: blur(8px);
+            border: 1px solid rgba(56, 189, 248, 0.5);
+            color: #fff;
+            padding: 6px 12px;
+            border-radius: 9999px;
+            font-size: 12px;
+            font-weight: 600;
+            white-space: nowrap;
+            pointer-events: none;
+            transition: opacity 0.3s ease;
+            box-shadow: 0 4px 15px rgba(0,0,0,0.5);
+            display: flex;
+            align-items: center;
+            gap: 6px;
+        }
+        .annotation-dot {
+            width: 8px;
+            height: 8px;
+            background-color: #38bdf8;
+            border-radius: 50%;
+            box-shadow: 0 0 8px #38bdf8;
+        }
+        /* 自訂捲動條 */
+        ::-webkit-scrollbar {
+            width: 6px;
+        }
+        ::-webkit-scrollbar-track {
+            background: #09090b;
+        }
+        ::-webkit-scrollbar-thumb {
+            background: #27272a;
+            border-radius: 3px;
+        }
+    </style>
+</head>
+<body class="antialiased selection:bg-amber-500 selection:text-black">
+
+    <!-- 投影片 10：漸進式載入畫面 -->
+    <div id="loader" class="fixed inset-0 z-50 bg-zinc-950 flex flex-col items-center justify-center transition-opacity duration-700">
+        <div class="w-16 h-16 border-4 border-zinc-800 border-t-amber-500 rounded-full animate-spin mb-4"></div>
+        <p class="text-sm tracking-widest uppercase text-zinc-400">正在載入 3D 聲學工藝模型...</p>
+    </div>
+
+    <!-- 頂部導覽列 -->
+    <header class="fixed top-0 left-0 right-0 z-40 px-6 py-4 flex justify-between items-center bg-gradient-to-b from-zinc-950/90 to-transparent pointer-events-none">
+        <div class="flex items-center gap-2 interactive-panel">
+            <span class="w-3 h-3 rounded-full bg-amber-500 inline-block animate-pulse"></span>
+            <span class="font-black text-xl tracking-wider text-white">VORTEX <span class="text-amber-500 font-light">GUITARS</span></span>
+        </div>
+        <nav class="hidden md:flex gap-8 text-sm text-zinc-300 interactive-panel">
+            <a href="#hero" class="hover:text-amber-400 transition">總覽</a>
+            <a href="#story-tonewood" class="hover:text-amber-400 transition">聲學木料</a>
+            <a href="#exploded-section" class="hover:text-amber-400 transition">結構拆解</a>
+            <a href="#customizer" class="hover:text-amber-400 transition">客製與探索</a>
+            <a href="#specs" class="hover:text-amber-400 transition">規格比較</a>
+        </nav>
+        <button onclick="openCart()" class="interactive-panel bg-zinc-800/80 hover:bg-zinc-700 border border-zinc-700 text-white px-4 py-2 rounded-full text-sm font-semibold flex items-center gap-2 backdrop-blur-md transition">
+            <span>購物車</span>
+            <span id="cart-badge" class="bg-amber-500 text-black text-xs font-bold px-2 py-0.5 rounded-full">0</span>
+        </button>
+    </header>
+
+    <!-- 3D 畫布容器與 3D 空間標註層 -->
+    <div id="canvas-container"></div>
+    <div id="annotations-container" class="fixed inset-0 z-20 pointer-events-none overflow-hidden">
+        <!-- 動態生成的 CSS2D 空間標註會放在這裡 -->
+    </div>
+
+    <!-- 投影片 6：Raycasting 點選零件回饋卡片 -->
+    <div id="part-info-card" class="fixed bottom-24 left-6 md:left-12 z-30 max-w-xs bg-zinc-900/90 backdrop-blur-xl border border-amber-500/40 p-5 rounded-2xl shadow-2xl transform translate-y-8 opacity-0 pointer-events-none transition-all duration-300">
+        <div class="flex justify-between items-start mb-2">
+            <span class="text-xs font-bold uppercase tracking-wider text-amber-400" id="part-category">精密部件</span>
+            <button onclick="closePartCard()" class="text-zinc-400 hover:text-white text-sm pointer-events-auto">✕</button>
+        </div>
+        <h3 class="text-lg font-bold text-white mb-1" id="part-title">部件名稱</h3>
+        <p class="text-xs text-zinc-300 leading-relaxed mb-3" id="part-desc">部件詳細聲學與工藝說明。</p>
+        <button onclick="playGuitarChord()" class="pointer-events-auto w-full py-1.5 bg-zinc-800 hover:bg-zinc-700 text-amber-400 text-xs font-semibold rounded-lg border border-zinc-700 transition">
+            🔊 試聽此配置音色
+        </button>
+    </div>
+
+    <!-- 主要捲動敘事內容區 -->
+    <main class="scroll-content">
+
+        <!-- 投影片 2：首屏主視覺 (Hero Section) -->
+        <section id="hero" class="min-h-screen flex flex-col justify-between px-6 md:px-16 pt-28 pb-12">
+            <div class="max-w-xl interactive-panel">
+                <div class="inline-block px-3 py-1 mb-4 rounded-full bg-amber-500/10 border border-amber-500/30 text-amber-400 text-xs font-semibold tracking-widest uppercase">
+                    2026 旗艦現代系列
+                </div>
+                <!-- 必備要素 1：產品名稱 -->
+                <h1 class="text-5xl md:text-7xl font-black tracking-tight text-white mb-4 leading-none">
+                    AURA-X1 <br><span class="text-transparent bg-clip-text bg-gradient-to-r from-amber-400 to-orange-600">CARBON PRO</span>
+                </h1>
+                <!-- 必備要素 2：核心價值主張 -->
+                <p class="text-zinc-300 text-base md:text-lg mb-8 leading-relaxed font-light">
+                    結合航空級碳纖維強化琴頸與客製化 Alnico V 雙線圈拾音器。為現代前衛樂手打造極致延音與零死角手感。
+                </p>
+                <!-- 必備要素 3：主要購買按鈕 (CTA) -->
+                <div class="flex flex-wrap gap-4 items-center">
+                    <a href="#customizer" class="bg-amber-500 hover:bg-amber-400 text-zinc-950 font-bold px-8 py-4 rounded-full shadow-lg shadow-amber-500/20 transition transform hover:-translate-y-0.5">
+                        立即客製與購買 — NT$ 42,800
+                    </a>
+                    <button onclick="playGuitarChord()" class="bg-zinc-900/80 hover:bg-zinc-800 border border-zinc-700 text-white font-semibold px-6 py-4 rounded-full backdrop-blur-md transition flex items-center gap-2">
+                        <span>🎸 撥弦試聽</span>
+                    </button>
+                </div>
+            </div>
+
+            <div class="flex justify-between items-end text-xs text-zinc-500">
+                <p>💡 提示：可直接拖曳旋轉 3D 模型，或點擊吉他零件查看規格</p>
+                <p class="animate-bounce">向下捲動探索工藝 ↓</p>
+            </div>
+        </section>
+
+        <!-- 投影片 3：捲動敘事 (Scroll-Driven Storytelling) - 段落 1 -->
+        <section id="story-tonewood" class="min-h-screen flex items-center px-6 md:px-16 py-20">
+            <div class="max-w-md bg-zinc-950/75 backdrop-blur-md border border-zinc-800/80 p-8 rounded-3xl interactive-panel">
+                <span class="text-amber-500 text-xs font-bold tracking-widest uppercase">01 / 聲學共振核心</span>
+                <h2 class="text-3xl font-bold text-white mt-2 mb-4">精選北美梣木與虎紋楓木貼面</h2>
+                <p class="text-zinc-300 text-sm leading-relaxed mb-4">
+                    經過 36 個月自然風乾的輕量化梣木（Swamp Ash）琴身，提供清澈透亮的高頻與緊實的低頻下潛。搭配人體工學斜切設計，長時間站立演出依然輕鬆無負擔。
+                </p>
+                <div class="grid grid-cols-2 gap-4 pt-4 border-t border-zinc-800 text-xs">
+                    <div>
+                        <span class="text-zinc-500 block">琴身重量</span>
+                        <span class="text-white font-bold text-base">2.85 kg</span>
+                    </div>
+                    <div>
+                        <span class="text-zinc-500 block">漆面工藝</span>
+                        <span class="text-white font-bold text-base">超薄高光澤聚氨酯</span>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- 投影片 3 & 4：捲動敘事 + 結構拆解與細節標註 (Exploded View & 3D Labels) -->
+        <section id="exploded-section" class="min-h-screen flex items-center justify-end px-6 md:px-16 py-20">
+            <div class="max-w-md bg-zinc-950/80 backdrop-blur-md border border-zinc-800 p-8 rounded-3xl interactive-panel">
+                <span class="text-sky-400 text-xs font-bold tracking-widest uppercase">02 / 精密內部結構</span>
+                <h2 class="text-3xl font-bold text-white mt-2 mb-4">聲學爆炸圖拆解</h2>
+                <p class="text-zinc-300 text-sm leading-relaxed mb-6">
+                    將抽象的音色規格轉化為看得見的機械結構。點擊下方按鈕展開 AURA-X1 的核心組件，檢視拾音器線圈、琴橋與電路系統的配置。
+                </p>
+                <!-- 爆炸圖手動控制切換鈕 -->
+                <div class="flex gap-3">
+                    <button id="btn-explode" onclick="toggleExplodedView(true)" class="flex-1 py-3 px-4 rounded-xl bg-sky-500 hover:bg-sky-400 text-zinc-950 font-bold text-sm transition">
+                        展開爆炸圖
+                    </button>
+                    <button id="btn-assemble" onclick="toggleExplodedView(false)" class="flex-1 py-3 px-4 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-white font-semibold text-sm transition">
+                        還原組裝
+                    </button>
+                </div>
+            </div>
+        </section>
+
+        <!-- 投影片 5：自由探索與客製化 (Orbit Controls & Variants) -->
+        <section id="customizer" class="min-h-screen flex items-center px-6 md:px-16 py-20">
+            <div class="max-w-md w-full bg-zinc-950/85 backdrop-blur-xl border border-zinc-800 p-8 rounded-3xl shadow-2xl interactive-panel">
+                <div class="flex justify-between items-center mb-2">
+                    <span class="text-amber-500 text-xs font-bold tracking-widest uppercase">03 / 360° 客製化工作站</span>
+                    <!-- 一鍵還原主視角按鈕 -->
+                    <button onclick="resetCameraView()" class="text-xs bg-zinc-800 hover:bg-zinc-700 text-zinc-200 px-3 py-1.5 rounded-full border border-zinc-700 transition">
+                        ↺ 一鍵還原視角
+                    </button>
+                </div>
+                <h2 class="text-2xl font-bold text-white mb-6">選擇您的專屬烤漆與配置</h2>
+
+                <!-- 即時變體切換 (Variants) -->
+                <div class="mb-6">
+                    <label class="block text-xs text-zinc-400 mb-3 font-semibold">琴身烤漆塗裝 (同步更新 3D 材質與價格)</label>
+                    <div class="grid grid-cols-3 gap-3">
+                        <button onclick="selectVariant('sunset')" id="var-sunset" class="variant-btn border-2 border-amber-500 bg-zinc-900 p-3 rounded-2xl text-left transition">
+                            <span class="w-6 h-6 rounded-full bg-gradient-to-br from-amber-400 to-red-600 block mb-2"></span>
+                            <span class="text-xs font-bold text-white block">日落漸層</span>
+                            <span class="text-[11px] text-zinc-400">標準版</span>
+                        </button>
+                        <button onclick="selectVariant('obsidian')" id="var-obsidian" class="variant-btn border border-zinc-800 bg-zinc-900 p-3 rounded-2xl text-left transition hover:border-zinc-600">
+                            <span class="w-6 h-6 rounded-full bg-gradient-to-br from-zinc-600 to-black block mb-2"></span>
+                            <span class="text-xs font-bold text-white block">曜石消光黑</span>
+                            <span class="text-[11px] text-amber-400">+NT$ 2,000</span>
+                        </button>
+                        <button onclick="selectVariant('cyber')" id="var-cyber" class="variant-btn border border-zinc-800 bg-zinc-900 p-3 rounded-2xl text-left transition hover:border-zinc-600">
+                            <span class="w-6 h-6 rounded-full bg-gradient-to-br from-cyan-400 to-blue-700 block mb-2"></span>
+                            <span class="text-xs font-bold text-white block">電光鈷藍</span>
+                            <span class="text-[11px] text-amber-400">+NT$ 3,500</span>
+                        </button>
+                    </div>
+                </div>
+
+                <!-- 價格與加入購物車 -->
+                <div class="pt-6 border-t border-zinc-800 flex items-center justify-between">
+                    <div>
+                        <span class="text-xs text-zinc-400 block">總計金額 (含專屬硬盒)</span>
+                        <span id="display-price" class="text-2xl font-black text-white">NT$ 42,800</span>
+                    </div>
+                    <button onclick="addToCart()" class="bg-amber-500 hover:bg-amber-400 text-zinc-950 font-bold px-6 py-3.5 rounded-full transition shadow-lg shadow-amber-500/20">
+                        加入購物車
+                    </button>
+                </div>
+            </div>
+        </section>
+
+        <!-- 投影片 9：理性比較與購買結帳 (Specifications & CTA) -->
+        <section id="specs" class="bg-zinc-950/95 backdrop-blur-xl border-t border-zinc-800 px-6 md:px-16 py-24 interactive-panel">
+            <div class="max-w-5xl mx-auto">
+                <div class="text-center mb-12">
+                    <span class="text-amber-500 text-xs font-bold tracking-widest uppercase">TECHNICAL SPECIFICATIONS</span>
+                    <h2 class="text-3xl md:text-4xl font-black text-white mt-2">型號規格詳細比較</h2>
+                    <p class="text-zinc-400 text-sm mt-2">清楚透明的硬體參數，協助您做出最適合舞台與錄音室的選擇</p>
+                </div>
+
+                <!-- 規格資訊比較表 -->
+                <div class="overflow-x-auto rounded-2xl border border-zinc-800 bg-zinc-900/50">
+                    <table class="w-full text-left border-collapse text-sm">
+                        <thead>
+                            <tr class="border-b border-zinc-800 bg-zinc-900">
+                                <th class="p-4 text-zinc-400 font-semibold">規格項目</th>
+                                <th class="p-4 text-white font-bold">AURA-X1 標準版</th>
+                                <th class="p-4 text-amber-400 font-bold">AURA-X1 Carbon Pro (本頁展示)</th>
+                            </tr>
+                        </thead>
+                        <tbody class="divide-y divide-zinc-800/70 text-zinc-300">
+                            <tr>
+                                <td class="p-4 font-semibold text-zinc-400">琴身木料</td>
+                                <td class="p-4">赤楊木 (Alder)</td>
+                                <td class="p-4 text-white">精選北美輕量梣木 + 4A 虎紋楓木</td>
+                            </tr>
+                            <tr>
+                                <td class="p-4 font-semibold text-zinc-400">琴頸與指板</td>
+                                <td class="p-4">加拿大硬楓木 / 玫瑰木指板</td>
+                                <td class="p-4 text-white">烘烤楓木內嵌雙碳纖維補強條 / 黑檀木指板</td>
+                            </tr>
+                            <tr>
+                                <td class="p-4 font-semibold text-zinc-400">有效弦長 / 琴格</td>
+                                <td class="p-4">25.5" (648mm) / 22 格</td>
+                                <td class="p-4 text-white">25.5" (648mm) / 24 格不鏽鋼 Jumbo 琴衍</td>
+                            </tr>
+                            <tr>
+                                <td class="p-4 font-semibold text-zinc-400">拾音器配置</td>
+                                <td class="p-4">Vortex Alnico II 雙雙線圈</td>
+                                <td class="p-4 text-white">Vortex Custom Alnico V 雙線圈 (支援單雙切換)</td>
+                            </tr>
+                            <tr>
+                                <td class="p-4 font-semibold text-zinc-400">琴橋系統</td>
+                                <td class="p-4">兩點式現代小搖座</td>
+                                <td class="p-4 text-white">CNC 航太鋁合金鎖定式高延音琴橋</td>
+                            </tr>
+                            <tr>
+                                <td class="p-4 font-semibold text-zinc-400">建議售價</td>
+                                <td class="p-4 font-bold">NT$ 32,500</td>
+                                <td class="p-4 font-black text-amber-400 text-base">NT$ 42,800 起</td>
+                            </tr>
+                        </tbody>
+                    </table>
+                </div>
+
+                <!-- 底部行動呼籲 (CTA) -->
+                <div class="mt-12 bg-gradient-to-r from-zinc-900 to-zinc-800 border border-zinc-700 p-8 rounded-3xl flex flex-col md:flex-row items-center justify-between gap-6">
+                    <div>
+                        <h3 class="text-2xl font-bold text-white">準備好升級您的音色武器了嗎？</h3>
+                        <p class="text-zinc-400 text-sm mt-1">全系列享 3 年原廠結構保固與免費專業技師弦距調整服務。</p>
+                    </div>
+                    <button onclick="addToCart(); openCart();" class="whitespace-nowrap bg-amber-500 hover:bg-amber-400 text-zinc-950 font-black px-8 py-4 rounded-full transition">
+                        立即前往結帳 →
+                    </button>
+                </div>
+            </div>
+        </section>
+
+    </main>
+
+    <!-- 購物車側邊抽屜 (取代 alert 的友善互動 UI) -->
+    <div id="cart-modal" class="fixed inset-0 z-50 hidden">
+        <div onclick="closeCart()" class="absolute inset-0 bg-black/70 backdrop-blur-sm"></div>
+        <div class="absolute right-0 top-0 bottom-0 w-full max-w-md bg-zinc-900 border-l border-zinc-800 p-6 flex flex-col justify-between shadow-2xl">
+            <div>
+                <div class="flex justify-between items-center pb-4 border-b border-zinc-800">
+                    <h3 class="text-xl font-bold text-white">您的購物車</h3>
+                    <button onclick="closeCart()" class="text-zinc-400 hover:text-white p-2">✕</button>
+                </div>
+                <div id="cart-items" class="py-6 space-y-4">
+                    <p class="text-zinc-500 text-sm text-center py-8">購物車目前是空的，請先選擇您喜愛的吉他塗裝。</p>
+                </div>
+            </div>
+            <div class="border-t border-zinc-800 pt-4">
+                <div class="flex justify-between items-center mb-4">
+                    <span class="text-zinc-400">應付總額</span>
+                    <span id="cart-total" class="text-2xl font-black text-amber-400">NT$ 0</span>
+                </div>
+                <button onclick="checkoutSuccess()" class="w-full py-4 bg-amber-500 hover:bg-amber-400 text-zinc-950 font-black rounded-full transition">
+                    確認送出訂單
+                </button>
+                <p id="checkout-msg" class="text-emerald-400 text-xs text-center mt-3 hidden">✓ 訂單已成功建立！感謝您的訂購。</p>
+            </div>
+        </div>
+    </div>
+
+    <!-- JavaScript: Three.js 3D 場景建構與互動邏輯 -->
+    <script>
+        // --- 狀態管理變數 ---
+        let scene, camera, renderer, composer, controls;
+        let guitarGroup, bodyMesh, pickguardMesh, neckGroup, headstockMesh, bridgeGroup, pickupNeck, pickupBridge, ledIndicator, switchTip;
+        let stringsGroup = [];
+        let interactiveParts = []; // 存放可用 Raycasting 點選的部件
+        let hoveredPart = null;
+        let selectedPart = null;
+
+        // 動畫目標狀態 (用於平滑插值 Lerp)
+        let targetRotation = { x: 0.1, y: -0.4, z: 0.15 };
+        let targetPosition = { x: 1.4, y: 0, z: 0 };
+        let targetCameraPos = { x: 0, y: 0.5, z: 6.5 };
+        let isExploded = false;
+        let explodeFactor = 0; // 0 = 組裝, 1 = 完全爆炸展開
+
+        // 產品變體資料 (投影片 5) - 加入真實木紋與清漆參數
+        const variants = {
+            sunset: { name: '日落漸層 (Sunset Burst)', color: '#d97706', burstEdge: '#450a0a', roughness: 0.12, metalness: 0.05, clearcoat: 1.0, price: 42800 },
+            obsidian: { name: '曜石消光黑 (Obsidian Matte)', color: '#18181b', burstEdge: '#09090b', roughness: 0.65, metalness: 0.25, clearcoat: 0.15, price: 44800 },
+            cyber: { name: '電光鈷藍 (Cyber Cobalt)', color: '#0284c7', burstEdge: '#082f49', roughness: 0.1, metalness: 0.45, clearcoat: 1.0, price: 46300 }
+        };
+        let currentVariantKey = 'sunset';
+        let cart = [];
+
+        // 3D 空間標註資料 (投影片 4)
+        const annotationsData = [
+            { id: 'anno-pickup', targetObj: null, offset: new THREE.Vector3(0, 0.3, 0.3), text: 'Alnico V 雙線圈拾音器' },
+            { id: 'anno-bridge', targetObj: null, offset: new THREE.Vector3(0, -0.3, 0.3), text: 'CNC 航太鋁合金琴橋' },
+            { id: 'anno-neck', targetObj: null, offset: new THREE.Vector3(0, 0.4, 0.2), text: '碳纖維補強烘烤楓木琴頸' }
+        ];
+
+        // --- 程式化生成高擬真 PBR 紋理貼圖 (虎紋楓木 & 玫瑰木指板) ---
+        function createFlameMapleTexture(baseHex, edgeHex) {
+            const canvas = document.createElement('canvas');
+            canvas.width = 512;
+            canvas.height = 512;
+            const ctx = canvas.getContext('2d');
+
+            // 漸層底色 (模擬 Sunburst 漸層烤漆)
+            const grad = ctx.createRadialGradient(256, 256, 40, 256, 256, 270);
+            grad.addColorStop(0, baseHex);
+            grad.addColorStop(0.75, baseHex);
+            grad.addColorStop(1, edgeHex);
+            ctx.fillStyle = grad;
+            ctx.fillRect(0, 0, 512, 512);
+
+            // 疊加虎紋楓木 (Flame Maple) 波浪木紋
+            for (let y = 0; y < 512; y += 3) {
+                const wave = Math.sin(y * 0.12) * 0.5 + 0.5;
+                ctx.fillStyle = `rgba(0, 0, 0, ${wave * 0.22})`;
+                ctx.fillRect(0, y, 512, 2);
+            }
+            // 細緻木纖維噪點
+            for (let i = 0; i < 3000; i++) {
+                ctx.fillStyle = 'rgba(255,255,255,0.03)';
+                ctx.fillRect(Math.random() * 512, Math.random() * 512, 2, 18);
+            }
+
+            const tex = new THREE.CanvasTexture(canvas);
+            tex.wrapS = THREE.ClampToEdgeWrapping;
+            tex.wrapT = THREE.ClampToEdgeWrapping;
+            return tex;
+        }
+
+        function createRosewoodTexture() {
+            const canvas = document.createElement('canvas');
+            canvas.width = 256;
+            canvas.height = 512;
+            const ctx = canvas.getContext('2d');
+            ctx.fillStyle = '#241711';
+            ctx.fillRect(0, 0, 256, 512);
+
+            for (let i = 0; i < 600; i++) {
+                ctx.fillStyle = i % 2 === 0 ? 'rgba(15, 8, 5, 0.35)' : 'rgba(68, 42, 30, 0.2)';
+                ctx.fillRect(Math.random() * 256, 0, Math.random() * 3 + 1, 512);
+            }
+            return new THREE.CanvasTexture(canvas);
+        }
+
+        // --- 初始化 Three.js ---
+        function initThreeJS() {
+            const container = document.getElementById('canvas-container');
+
+            // 1. 建立場景
+            scene = new THREE.Scene();
+            scene.fog = new THREE.FogExp2(0x09090b, 0.045);
+
+            // 2. 建立相機
+            camera = new THREE.PerspectiveCamera(40, window.innerWidth / window.innerHeight, 0.1, 100);
+            camera.position.set(targetCameraPos.x, targetCameraPos.y, targetCameraPos.z);
+
+            // 3. 建立渲染器與真實舞台環境反射 (PMREM + RoomEnvironment)
+            renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+            renderer.setSize(window.innerWidth, window.innerHeight);
+            renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+            renderer.toneMapping = THREE.ACESFilmicToneMapping;
+            renderer.toneMappingExposure = 1.15;
+            renderer.shadowMap.enabled = true;
+            renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+            container.appendChild(renderer.domElement);
+
+            // 加入真實環境反射貼圖，讓鍍鉻金屬與亮面清漆反光超逼真
+            if (THREE.RoomEnvironment) {
+                const pmremGenerator = new THREE.PMREMGenerator(renderer);
+                scene.environment = pmremGenerator.fromScene(new THREE.RoomEnvironment(), 0.04).texture;
+            }
+
+            // 4. 光影與環境設定 (投影片 7: 主光/補光與細節打光)
+            const ambientLight = new THREE.AmbientLight(0xffffff, 0.35);
+            scene.add(ambientLight);
+
+            const keyLight = new THREE.DirectionalLight(0xfffbeb, 1.6);
+            keyLight.position.set(5, 8, 7);
+            keyLight.castShadow = true;
+            scene.add(keyLight);
+
+            const rimLight = new THREE.DirectionalLight(0x38bdf8, 1.1);
+            rimLight.position.set(-6, 4, -5);
+            scene.add(rimLight);
+
+            const warmFill = new THREE.PointLight(0xf59e0b, 1.0, 15);
+            warmFill.position.set(2, -3, 4);
+            scene.add(warmFill);
+
+            // 5. 建構高擬真 3D 電吉他模型
+            buildElectricGuitar();
+
+            // 6. 軌道控制器 (投影片 5: 360度檢視)
+            controls = new THREE.OrbitControls(camera, renderer.domElement);
+            controls.enableDamping = true;
+            controls.dampingFactor = 0.05;
+            controls.enableZoom = true;
+            controls.minDistance = 2.6;
+            controls.maxDistance = 11;
+            controls.enablePan = false;
+
+            // 7. 後製特效 (投影片 8: Bloom Pass 輝光效果)
+            setupPostProcessing();
+
+            // 8. 綁定事件監聽
+            window.addEventListener('resize', onWindowResize);
+            window.addEventListener('scroll', onScrollStory);
+            window.addEventListener('pointermove', onPointerMove);
+            window.addEventListener('click', onPointerClick);
+
+            // 初始化空間標註 DOM
+            initAnnotationsDOM();
+
+            // 隱藏載入畫面 (投影片 10)
+            setTimeout(() => {
+                const loader = document.getElementById('loader');
+                loader.style.opacity = '0';
+                setTimeout(() => loader.remove(), 700);
+            }, 600);
+        }
+
+        // --- 建構高擬真寫實電吉他 3D 模型 ---
+        function buildElectricGuitar() {
+            guitarGroup = new THREE.Group();
+            guitarGroup.position.set(3.5, -0.5, 0);
+            guitarGroup.rotation.set(0.2, -1.2, 0.2);
+
+            // 共用金屬材質 (鍍鉻亮面 & 槍灰色拉絲)
+            const chromeMat = new THREE.MeshStandardMaterial({
+                color: 0xf4f4f5,
+                metalness: 0.96,
+                roughness: 0.12
+            });
+            const gunmetalMat = new THREE.MeshStandardMaterial({
+                color: 0x3f3f46,
+                metalness: 0.88,
+                roughness: 0.25
+            });
+
+            // A. 經典雙缺角流線型琴身 (Stratocaster / Modern Superstrat 輪廓)
+            const bodyShape = new THREE.Shape();
+            bodyShape.moveTo(0, -1.52);
+            // 右側下緣腰身與下缺角
+            bodyShape.bezierCurveTo(0.85, -1.52, 1.15, -0.95, 0.92, -0.35);
+            bodyShape.bezierCurveTo(0.75, 0.05, 1.05, 0.45, 0.82, 0.78);
+            bodyShape.bezierCurveTo(0.68, 0.95, 0.42, 0.62, 0.24, 0.58);
+            // 琴頸接合處
+            bodyShape.lineTo(-0.24, 0.58);
+            // 左側長牛角上缺角與腰身
+            bodyShape.bezierCurveTo(-0.42, 0.62, -0.68, 1.25, -0.92, 1.05);
+            bodyShape.bezierCurveTo(-1.12, 0.85, -0.75, 0.18, -0.95, -0.28);
+            bodyShape.bezierCurveTo(-1.22, -0.92, -0.88, -1.52, 0, -1.52);
+
+            const extrudeSettings = {
+                depth: 0.24,
+                bevelEnabled: true,
+                bevelSegments: 8, // 更圓潤的邊緣倒角
+                steps: 2,
+                bevelSize: 0.06,
+                bevelThickness: 0.05
+            };
+            const bodyGeo = new THREE.ExtrudeGeometry(bodyShape, extrudeSettings);
+            bodyGeo.center();
+
+            // 修正 UV 座標讓漸層與虎紋完美覆蓋琴身
+            const posAttr = bodyGeo.attributes.position;
+            const uvAttr = bodyGeo.attributes.uv;
+            for (let i = 0; i < posAttr.count; i++) {
+                const x = posAttr.getX(i);
+                const y = posAttr.getY(i);
+                uvAttr.setXY(i, (x + 1.2) / 2.4, (y + 1.6) / 3.2);
+            }
+
+            const initWoodTex = createFlameMapleTexture(variants.sunset.color, variants.sunset.burstEdge);
+            const bodyMat = new THREE.MeshPhysicalMaterial({
+                map: initWoodTex,
+                roughness: variants.sunset.roughness,
+                metalness: variants.sunset.metalness,
+                clearcoat: variants.sunset.clearcoat,
+                clearcoatRoughness: 0.08
+            });
+            bodyMesh = new THREE.Mesh(bodyGeo, bodyMat);
+            bodyMesh.castShadow = true;
+            bodyMesh.receiveShadow = true;
+            bodyMesh.userData = {
+                name: '北美輕量梣木 + 4A 虎紋楓木貼面',
+                category: '聲學共振主體',
+                desc: '採用 36 個月自然風乾梣木，搭配高光澤聚氨酯清漆（Clearcoat），呈現立體火焰木紋與極致共鳴。'
+            };
+            guitarGroup.add(bodyMesh);
+            interactiveParts.push(bodyMesh);
+
+            // A-2. 多層次立體護板 (Pickguard)
+            const pgShape = new THREE.Shape();
+            pgShape.moveTo(0.15, -1.15);
+            pgShape.bezierCurveTo(0.75, -1.05, 0.85, -0.45, 0.65, 0.05);
+            pgShape.bezierCurveTo(0.55, 0.35, 0.35, 0.55, 0.22, 0.55);
+            pgShape.lineTo(-0.22, 0.55);
+            pgShape.bezierCurveTo(-0.42, 0.55, -0.68, 0.92, -0.78, 0.78);
+            pgShape.bezierCurveTo(-0.85, 0.65, -0.62, 0.12, -0.68, -0.35);
+            pgShape.bezierCurveTo(-0.72, -0.82, -0.35, -1.2, 0.15, -1.15);
+
+            const pgGeo = new THREE.ExtrudeGeometry(pgShape, {
+                depth: 0.018,
+                bevelEnabled: true,
+                bevelSegments: 2,
+                bevelSize: 0.008,
+                bevelThickness: 0.008
+            });
+            const pgMat = new THREE.MeshStandardMaterial({
+                color: 0x121215,
+                roughness: 0.35,
+                metalness: 0.15
+            });
+            pickguardMesh = new THREE.Mesh(pgGeo, pgMat);
+            pickguardMesh.position.set(0, 0, 0.165);
+            guitarGroup.add(pickguardMesh);
+
+            // 護板周圍 9 顆迷你鍍鉻螺絲
+            const screwCoords = [
+                [-0.68, 0.65], [-0.62, 0.05], [-0.64, -0.55], [-0.25, -1.08],
+                [0.25, -1.05], [0.68, -0.65], [0.62, -0.05], [0.35, 0.45], [-0.35, 0.45]
+            ];
+            const screwGeo = new THREE.CylinderGeometry(0.014, 0.014, 0.01, 10);
+            screwCoords.forEach(([sx, sy]) => {
+                const screw = new THREE.Mesh(screwGeo, chromeMat);
+                screw.rotation.x = Math.PI / 2;
+                screw.position.set(sx, sy, 0.19);
+                pickguardMesh.add(screw);
+            });
+
+            // 底部導線插孔座 (Output Jack Boat)
+            const jackPlate = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.32, 0.04), chromeMat);
+            jackPlate.position.set(0.58, -1.12, 0.17);
+            jackPlate.rotation.z = -0.45;
+            guitarGroup.add(jackPlate);
+
+            // B. 漸縮式烘烤楓木琴頸與黑檀木指板 (Tapered Neck & Fretboard)
+            neckGroup = new THREE.Group();
+
+            // 琴頸背面 C 型弧度漸縮設計 (使用 CylinderGeometry 裁切或分段漸縮)
+            const neckShape = new THREE.Shape();
+            neckShape.moveTo(-0.185, 0.5);
+            neckShape.lineTo(0.185, 0.5);
+            neckShape.lineTo(0.145, 2.85);
+            neckShape.lineTo(-0.145, 2.85);
+            neckShape.closePath();
+
+            const neckGeo = new THREE.ExtrudeGeometry(neckShape, {
+                depth: 0.11,
+                bevelEnabled: true,
+                bevelSegments: 4,
+                bevelSize: 0.02,
+                bevelThickness: 0.03
+            });
+            const neckMat = new THREE.MeshStandardMaterial({ color: 0x5c3a21, roughness: 0.38 });
+            const neckMesh = new THREE.Mesh(neckGeo, neckMat);
+            neckMesh.position.set(0, 0, 0.04);
+            neckGroup.add(neckMesh);
+
+            // 玫瑰木/黑檀木漸縮指板
+            const fbGeo = new THREE.ExtrudeGeometry(neckShape, {
+                depth: 0.035,
+                bevelEnabled: true,
+                bevelSegments: 2,
+                bevelSize: 0.005,
+                bevelThickness: 0.005
+            });
+            const fretboardMat = new THREE.MeshStandardMaterial({
+                map: createRosewoodTexture(),
+                roughness: 0.35
+            });
+            const fretboardMesh = new THREE.Mesh(fbGeo, fretboardMat);
+            fretboardMesh.position.set(0, 0, 0.16);
+            fretboardMesh.userData = {
+                name: '碳纖維補強烘烤楓木琴頸',
+                category: '演奏手感核心',
+                desc: '採用漸縮式現代 C 型琴頸輪廓與高密度玫瑰木指板，搭配 24 格不鏽鋼 Jumbo 琴衍與珍珠母貝音點鑲嵌。'
+            };
+            neckGroup.add(fretboardMesh);
+            interactiveParts.push(fretboardMesh);
+
+            // 24 格圓弧不鏽鋼琴衍 (Frets) 與 珍珠母貝音點記號 (Inlays)
+            const pearlMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.15, metalness: 0.2 });
+            const inlayFrets = [3, 5, 7, 9, 12, 15, 17, 19, 21, 24];
+
+            let currentFretY = 0.56;
+            for (let i = 1; i <= 24; i++) {
+                // 模擬真實吉他越往高把位琴格越密的對數間距
+                const spacing = 0.125 * Math.pow(0.955, i);
+                const progress = (currentFretY - 0.5) / 2.35;
+                const fretWidth = 0.37 * (1 - progress * 0.22);
+
+                const fret = new THREE.Mesh(new THREE.CylinderGeometry(0.008, 0.008, fretWidth, 8), chromeMat);
+                fret.rotation.z = Math.PI / 2;
+                fret.position.set(0, currentFretY, 0.202);
+                neckGroup.add(fret);
+
+                // 加入指板珍珠母貝音點 (第 12、24 格為雙點)
+                if (inlayFrets.includes(i)) {
+                    const inlayY = currentFretY + spacing * 0.45;
+                    if (i === 12 || i === 24) {
+                        [-0.065, 0.065].forEach(ix => {
+                            const dot = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.018, 0.005, 16), pearlMat);
+                            dot.rotation.x = Math.PI / 2;
+                            dot.position.set(ix, inlayY, 0.201);
+                            neckGroup.add(dot);
+                        });
+                    } else {
+                        const dot = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.022, 0.005, 16), pearlMat);
+                        dot.rotation.x = Math.PI / 2;
+                        dot.position.set(0, inlayY, 0.201);
+                        neckGroup.add(dot);
+                    }
+                }
+                currentFretY += spacing;
+            }
+
+            // 象牙白精密切割上弦枕 (Nut)
+            const nutMesh = new THREE.Mesh(new THREE.BoxGeometry(0.30, 0.035, 0.045), pearlMat);
+            nutMesh.position.set(0, 2.84, 0.195);
+            neckGroup.add(nutMesh);
+
+            // 流線型不對稱琴頭 (Headstock)
+            const headShape = new THREE.Shape();
+            headShape.moveTo(-0.145, 2.84);
+            headShape.lineTo(0.145, 2.84);
+            headShape.bezierCurveTo(0.24, 3.05, 0.26, 3.45, 0.16, 3.68);
+            headShape.bezierCurveTo(0.06, 3.82, -0.12, 3.75, -0.18, 3.55);
+            headShape.bezierCurveTo(-0.22, 3.35, -0.18, 3.05, -0.145, 2.84);
+
+            const headGeo = new THREE.ExtrudeGeometry(headShape, {
+                depth: 0.09,
+                bevelEnabled: true,
+                bevelSegments: 3,
+                bevelSize: 0.015,
+                bevelThickness: 0.015
+            });
+            headstockMesh = new THREE.Mesh(headGeo, neckMat);
+            headstockMesh.position.set(0, 0, 0.05);
+            neckGroup.add(headstockMesh);
+
+            // 6 顆獨立精密鎖定式弦鈕 (Locking Tuners + 轉軸)
+            for (let i = 0; i < 6; i++) {
+                const ty = 2.98 + i * 0.115;
+                const tx = -0.17 - i * 0.005;
+                // 弦鈕軸心
+                const post = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.018, 0.08, 12), chromeMat);
+                post.rotation.x = Math.PI / 2;
+                post.position.set(tx + 0.06, ty, 0.14);
+                neckGroup.add(post);
+
+                // 外側旋鈕葉片
+                const button = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.055, 0.025), chromeMat);
+                button.position.set(tx - 0.05, ty, 0.09);
+                neckGroup.add(button);
+            }
+            guitarGroup.add(neckGroup);
+
+            // C. 擬真雙線圈拾音器 (含金屬外框、雙線圈與 12 顆銀色磁極螺絲)
+            function createDetailedHumbucker(name, desc) {
+                const group = new THREE.Group();
+                // 拾音器外框 (Pickup Ring)
+                const frame = new THREE.Mesh(new THREE.BoxGeometry(0.58, 0.27, 0.04), gunmetalMat);
+                group.add(frame);
+
+                // 雙線圈本體 (Double Bobbins)
+                const bobbinMat = new THREE.MeshStandardMaterial({ color: 0x18181b, roughness: 0.35 });
+                [-0.055, 0.055].forEach(by => {
+                    const bobbin = new THREE.Mesh(new THREE.BoxGeometry(0.50, 0.095, 0.075), bobbinMat);
+                    bobbin.position.set(0, by, 0.02);
+                    group.add(bobbin);
+
+                    // 每排 6 顆金屬磁極柱 (Pole Pieces)
+                    for (let p = 0; p < 6; p++) {
+                        const px = -0.18 + p * 0.072;
+                        const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.016, 0.016, 0.085, 12), chromeMat);
+                        pole.rotation.x = Math.PI / 2;
+                        pole.position.set(px, by, 0.025);
+                        group.add(pole);
+                    }
+                });
+
+                // 隱形點擊感應盒 (方便 Raycasting 精準選取)
+                const hitBox = new THREE.Mesh(
+                    new THREE.BoxGeometry(0.6, 0.28, 0.12),
+                    new THREE.MeshStandardMaterial({ visible: false })
+                );
+                hitBox.userData = { name, category: '磁場感應系統', desc };
+                group.add(hitBox);
+                interactiveParts.push(hitBox);
+
+                return group;
+            }
+
+            pickupNeck = createDetailedHumbucker(
+                'Vortex Alnico V 琴頸雙線圈拾音器',
+                '配備 12 顆可獨立微調高度的磁極螺絲，提供溫暖飽滿且具歌唱性的主音（Lead）音色，支援單雙線圈切換。'
+            );
+            pickupNeck.position.set(0, 0.34, 0.195);
+            guitarGroup.add(pickupNeck);
+
+            pickupBridge = createDetailedHumbucker(
+                'Vortex High-Output 琴橋雙線圈拾音器',
+                '高輸出陶瓷與 Alnico 混合磁鐵設計，在重破音下依然保持緊實顆粒分明的現代搖滾與金屬節奏感。'
+            );
+            pickupBridge.position.set(0, -0.32, 0.195);
+            guitarGroup.add(pickupBridge);
+
+            // D. CNC 航太鋁合金小搖座琴橋 (含 6 顆獨立下弦枕 Saddles 與搖桿 Whammy Bar)
+            bridgeGroup = new THREE.Group();
+            const basePlate = new THREE.Mesh(new THREE.BoxGeometry(0.66, 0.26, 0.03), chromeMat);
+            bridgeGroup.add(basePlate);
+
+            // 6 顆獨立下弦枕 (Saddles)
+            for (let s = 0; s < 6; s++) {
+                const sx = -0.175 + s * 0.07;
+                const saddle = new THREE.Mesh(new THREE.BoxGeometry(0.062, 0.14, 0.055), gunmetalMat);
+                // 模擬真實八度音準補償 (Intonation) 的前後微調位置
+                const offsetY = (s % 3) * 0.015;
+                saddle.position.set(sx, offsetY, 0.035);
+                bridgeGroup.add(saddle);
+            }
+
+            // 鍍鉻金屬小搖桿 (Tremolo Whammy Bar)
+            const armCurve = new THREE.CatmullRomCurve3([
+                new THREE.Vector3(0.28, -0.04, 0.04),
+                new THREE.Vector3(0.32, -0.25, 0.16),
+                new THREE.Vector3(0.24, -0.68, 0.18),
+                new THREE.Vector3(0.18, -0.85, 0.15)
+            ]);
+            const armGeo = new THREE.TubeGeometry(armCurve, 20, 0.014, 8, false);
+            const armMesh = new THREE.Mesh(armGeo, chromeMat);
+            bridgeGroup.add(armMesh);
+
+            const bridgeHitBox = new THREE.Mesh(
+                new THREE.BoxGeometry(0.68, 0.28, 0.12),
+                new THREE.MeshStandardMaterial({ visible: false })
+            );
+            bridgeHitBox.userData = {
+                name: 'CNC 航太鋁合金兩點式搖座琴橋',
+                category: '傳導與延音機構',
+                desc: '配備 6 顆獨立可調八度音準下弦枕與一體成型鍍鉻搖桿，精準傳導琴弦震動並提供滑順顫音表現。'
+            };
+            bridgeGroup.add(bridgeHitBox);
+            interactiveParts.push(bridgeHitBox);
+
+            bridgeGroup.position.set(0, -0.76, 0.195);
+            guitarGroup.add(bridgeGroup);
+
+            // E. 5 段拾音器切換開關 + 滾花金屬旋鈕 + 發光指示環 (Bloom Pass)
+            // 5 段開關座
+            const switchSlot = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.22, 0.02), gunmetalMat);
+            switchSlot.position.set(0.36, -0.72, 0.19);
+            switchSlot.rotation.z = -0.35;
+            guitarGroup.add(switchSlot);
+
+            switchTip = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.015, 0.09, 12), chromeMat);
+            switchTip.position.set(0.36, -0.72, 0.23);
+            switchTip.rotation.x = 0.35;
+            guitarGroup.add(switchTip);
+
+            // 音量與音色旋鈕 (Volume & Tone Knobs)
+            const knobPositions = [[0.56, -0.58], [0.46, -0.92]];
+            knobPositions.forEach(([kx, ky]) => {
+                const knob = new THREE.Mesh(new THREE.CylinderGeometry(0.075, 0.085, 0.11, 28), chromeMat);
+                knob.rotation.x = Math.PI / 2;
+                knob.position.set(kx, ky, 0.22);
+                guitarGroup.add(knob);
+            });
+
+            // 指示燈環 (觸發 Bloom 輝光)
+            const ledGeo = new THREE.TorusGeometry(0.092, 0.012, 16, 32);
+            const ledMat = new THREE.MeshBasicMaterial({ color: 0xffaa00 });
+            ledIndicator = new THREE.Mesh(ledGeo, ledMat);
+            ledIndicator.position.set(0.56, -0.58, 0.19);
+            guitarGroup.add(ledIndicator);
+
+            // 背帶扣 (Strap Buttons)
+            const strapBottom = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.025, 0.06, 16), chromeMat);
+            strapBottom.position.set(0, -1.56, 0);
+            guitarGroup.add(strapBottom);
+
+            const strapHorn = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.025, 0.06, 16), chromeMat);
+            strapHorn.rotation.z = Math.PI / 3;
+            strapHorn.position.set(-0.92, 1.08, 0);
+            guitarGroup.add(strapHorn);
+
+            // F. 六條真實張力漸縮金屬琴弦 (從琴橋精準延伸至上弦枕與 6 顆弦鈕)
+            const stringMat = new THREE.MeshStandardMaterial({ color: 0xf4f4f5, metalness: 1.0, roughness: 0.08 });
+            for (let i = 0; i < 6; i++) {
+                const thickness = 0.0035 + i * 0.0011;
+                const bridgeX = -0.175 + i * 0.07; // 琴橋端較寬
+                const nutX = -0.115 + i * 0.046;   // 上弦枕端較窄
+                const tunerX = -0.11 - i * 0.005;
+                const tunerY = 2.98 + i * 0.115;
+
+                // 主有效弦長段 (琴橋 -> 上弦枕)
+                const pathMain = new THREE.LineCurve3(
+                    new THREE.Vector3(bridgeX, -0.76, 0.245),
+                    new THREE.Vector3(nutX, 2.84, 0.222)
+                );
+                const stringGeo = new THREE.TubeGeometry(pathMain, 1, thickness, 6, false);
+                const stringMesh = new THREE.Mesh(stringGeo, stringMat);
+                guitarGroup.add(stringMesh);
+                stringsGroup.push(stringMesh);
+
+                // 琴頭延伸段 (上弦枕 -> 各自弦鈕)
+                const pathHead = new THREE.LineCurve3(
+                    new THREE.Vector3(nutX, 2.84, 0.222),
+                    new THREE.Vector3(tunerX, tunerY, 0.175)
+                );
+                const headStringMesh = new THREE.Mesh(new THREE.TubeGeometry(pathHead, 1, thickness, 6, false), stringMat);
+                guitarGroup.add(headStringMesh);
+            }
+
+            scene.add(guitarGroup);
+
+            // 綁定空間標註目標物件
+            annotationsData[0].targetObj = pickupNeck;
+            annotationsData[1].targetObj = bridgeGroup;
+            annotationsData[2].targetObj = neckGroup;
+        }
+
+        // --- 後製特效設定 (投影片 8: Bloom Pass) ---
+        function setupPostProcessing() {
+            const renderScene = new THREE.RenderPass(scene, camera);
+            const bloomPass = new THREE.UnrealBloomPass(
+                new THREE.Vector2(window.innerWidth, window.innerHeight),
+                0.55,
+                0.4,
+                0.88
+            );
+            composer = new THREE.EffectComposer(renderer);
+            composer.addPass(renderScene);
+            composer.addPass(bloomPass);
+        }
+
+        // --- 投影片 3：捲動敘事 (Scroll-Driven Storytelling) ---
+        function onScrollStory() {
+            const scrollY = window.scrollY;
+            const vh = window.innerHeight;
+            const progress = scrollY / vh;
+
+            if (progress < 0.7) {
+                targetPosition = { x: 1.3, y: 0, z: 0 };
+                targetRotation = { x: 0.1, y: -0.35, z: 0.18 };
+                if (isExploded) toggleExplodedView(false);
+            } else if (progress >= 0.7 && progress < 1.7) {
+                targetPosition = { x: 1.5, y: 0.2, z: 0.8 };
+                targetRotation = { x: -0.2, y: -1.1, z: 0.05 };
+                if (isExploded) toggleExplodedView(false);
+            } else if (progress >= 1.7 && progress < 2.7) {
+                targetPosition = { x: -1.3, y: -0.2, z: 0.3 };
+                targetRotation = { x: 0.25, y: 0.55, z: -0.15 };
+                if (!isExploded) toggleExplodedView(true);
+            } else if (progress >= 2.7 && progress < 3.8) {
+                targetPosition = { x: 1.3, y: -0.1, z: 0.4 };
+                targetRotation = { x: 0.05, y: -0.2, z: 0.1 };
+                if (isExploded) toggleExplodedView(false);
+            } else {
+                targetPosition = { x: 0, y: -0.5, z: -1.5 };
+                targetRotation = { x: 0.3, y: 0.4, z: 0.3 };
+            }
+        }
+
+        // --- 投影片 4：爆炸圖切換與 3D 空間標註 ---
+        function toggleExplodedView(state) {
+            isExploded = state;
+            const container = document.getElementById('annotations-container');
+            container.style.opacity = isExploded ? '1' : '0';
+        }
+
+        function initAnnotationsDOM() {
+            const container = document.getElementById('annotations-container');
+            container.style.opacity = '0';
+            container.style.transition = 'opacity 0.4s ease';
+
+            annotationsData.forEach(item => {
+                const el = document.createElement('div');
+                el.id = item.id;
+                el.className = 'annotation-label';
+                el.innerHTML = `<span class="annotation-dot"></span><span>${item.text}</span>`;
+                container.appendChild(el);
+            });
+        }
+
+        function updateAnnotationsPosition() {
+            if (!isExploded) return;
+            annotationsData.forEach(item => {
+                if (!item.targetObj) return;
+                const el = document.getElementById(item.id);
+                const worldPos = new THREE.Vector3();
+                item.targetObj.getWorldPosition(worldPos);
+                worldPos.add(item.offset);
+
+                worldPos.project(camera);
+                const x = (worldPos.x * 0.5 + 0.5) * window.innerWidth;
+                const y = (-(worldPos.y * 0.5) + 0.5) * window.innerHeight;
+
+                el.style.left = `${x}px`;
+                el.style.top = `${y}px`;
+            });
+        }
+
+        // --- 投影片 6：Raycasting 精準點選與高亮回饋 ---
+        const raycaster = new THREE.Raycaster();
+        const pointer = new THREE.Vector2();
+
+        function onPointerMove(event) {
+            pointer.x = (event.clientX / window.innerWidth) * 2 - 1;
+            pointer.y = -(event.clientY / window.innerHeight) * 2 + 1;
+
+            raycaster.setFromCamera(pointer, camera);
+            const intersects = raycaster.intersectObjects(interactiveParts);
+
+            if (hoveredPart && hoveredPart !== selectedPart && hoveredPart.material.emissive) {
+                hoveredPart.material.emissive.setHex(0x000000);
+            }
+
+            if (intersects.length > 0) {
+                hoveredPart = intersects[0].object;
+                document.body.style.cursor = 'pointer';
+                if (hoveredPart !== selectedPart && hoveredPart.material.emissive) {
+                    hoveredPart.material.emissive.setHex(0x332200);
+                }
+            } else {
+                hoveredPart = null;
+                document.body.style.cursor = 'default';
+            }
+        }
+
+        function onPointerClick(event) {
+            if (event.target.closest('.interactive-panel') || event.target.closest('#cart-modal')) return;
+
+            pointer.x = (event.clientX / window.innerWidth) * 2 - 1;
+            pointer.y = -(event.clientY / window.innerHeight) * 2 + 1;
+
+            raycaster.setFromCamera(pointer, camera);
+            const intersects = raycaster.intersectObjects(interactiveParts);
+
+            if (intersects.length > 0) {
+                const clickedObj = intersects[0].object;
+                selectPart(clickedObj);
+            }
+        }
+
+        function selectPart(mesh) {
+            if (selectedPart && selectedPart.material.emissive) {
+                selectedPart.material.emissive.setHex(0x000000);
+            }
+            selectedPart = mesh;
+            if (selectedPart.material.emissive) {
+                selectedPart.material.emissive.setHex(0x553300);
+            }
+
+            const data = mesh.userData;
+            document.getElementById('part-category').innerText = data.category;
+            document.getElementById('part-title').innerText = data.name;
+            document.getElementById('part-desc').innerText = data.desc;
+
+            const card = document.getElementById('part-info-card');
+            card.classList.remove('translate-y-8', 'opacity-0', 'pointer-events-none');
+        }
+
+        function closePartCard() {
+            if (selectedPart && selectedPart.material.emissive) {
+                selectedPart.material.emissive.setHex(0x000000);
+                selectedPart = null;
+            }
+            const card = document.getElementById('part-info-card');
+            card.classList.add('translate-y-8', 'opacity-0', 'pointer-events-none');
+        }
+
+        // --- 投影片 5：即時變體切換 (動態生成對應木紋烤漆貼圖) ---
+        function selectVariant(key) {
+            currentVariantKey = key;
+            const v = variants[key];
+
+            // 重新生成對應顏色的虎紋木紋貼圖並套用清漆光澤
+            const newTex = createFlameMapleTexture(v.color, v.burstEdge);
+            if (bodyMesh.material.map) bodyMesh.material.map.dispose();
+            bodyMesh.material.map = newTex;
+            bodyMesh.material.roughness = v.roughness;
+            bodyMesh.material.metalness = v.metalness;
+            bodyMesh.material.clearcoat = v.clearcoat;
+            bodyMesh.material.needsUpdate = true;
+
+            if (key === 'cyber') ledIndicator.material.color.setHex(0x38bdf8);
+            else ledIndicator.material.color.setHex(0xffaa00);
+
+            document.getElementById('display-price').innerText = `NT$ ${v.price.toLocaleString()}`;
+
+            document.querySelectorAll('.variant-btn').forEach(btn => {
+                btn.classList.remove('border-2', 'border-amber-500');
+                btn.classList.add('border', 'border-zinc-800');
+            });
+            const activeBtn = document.getElementById(`var-${key}`);
+            activeBtn.classList.remove('border', 'border-zinc-800');
+            activeBtn.classList.add('border-2', 'border-amber-500');
+        }
+
+        function resetCameraView() {
+            controls.reset();
+            camera.position.set(0, 0.5, 6.5);
+            targetPosition = { x: 1.3, y: -0.1, z: 0.4 };
+            targetRotation = { x: 0.05, y: -0.2, z: 0.1 };
+        }
+
+        // --- Tone.js 撥弦聲學互動 ---
+        function playGuitarChord() {
+            try {
+                Tone.start();
+                const synth = new Tone.PolySynth(Tone.PluckSynth).toDestination();
+                const notes = ['E2', 'A2', 'D3', 'G3', 'B3', 'E4'];
+                notes.forEach((note, idx) => {
+                    setTimeout(() => {
+                        synth.triggerAttack(note);
+                        if (stringsGroup[idx]) {
+                            stringsGroup[idx].position.z = 0.015;
+                            setTimeout(() => { stringsGroup[idx].position.z = 0; }, 120);
+                        }
+                    }, idx * 55);
+                });
+            } catch (e) {
+                console.warn('音效播放受瀏覽器限制', e);
+            }
+        }
+
+        // --- 購物車與結帳邏輯 ---
+        function addToCart() {
+            const v = variants[currentVariantKey];
+            cart.push({ name: `AURA-X1 Carbon Pro - ${v.name}`, price: v.price });
+            updateCartUI();
+            openCart();
+        }
+
+        function updateCartUI() {
+            document.getElementById('cart-badge').innerText = cart.length;
+            const list = document.getElementById('cart-items');
+            if (cart.length === 0) {
+                list.innerHTML = '<p class="text-zinc-500 text-sm text-center py-8">購物車目前是空的。</p>';
+                document.getElementById('cart-total').innerText = 'NT$ 0';
+                return;
+            }
+            let total = 0;
+            list.innerHTML = cart.map((item, index) => {
+                total += item.price;
+                return `
+                    <div class="flex justify-between items-center bg-zinc-800/60 p-4 rounded-xl border border-zinc-700">
+                        <div>
+                            <p class="text-sm font-bold text-white">${item.name}</p>
+                            <p class="text-xs text-amber-400 mt-1">NT$ ${item.price.toLocaleString()}</p>
+                        </div>
+                        <button onclick="removeFromCart(${index})" class="text-xs text-zinc-400 hover:text-red-400">移除</button>
+                    </div>
+                `;
+            }).join('');
+            document.getElementById('cart-total').innerText = `NT$ ${total.toLocaleString()}`;
+        }
+
+        function removeFromCart(index) {
+            cart.splice(index, 1);
+            updateCartUI();
+        }
+
+        function openCart() {
+            document.getElementById('cart-modal').classList.remove('hidden');
+            document.getElementById('checkout-msg').classList.add('hidden');
+        }
+
+        function closeCart() {
+            document.getElementById('cart-modal').classList.add('hidden');
+        }
+
+        function checkoutSuccess() {
+            if (cart.length === 0) return;
+            cart = [];
+            updateCartUI();
+            document.getElementById('checkout-msg').classList.remove('hidden');
+        }
+
+        // --- 主動畫迴圈 (Animation Loop) ---
+        const clock = new THREE.Clock();
+        function animate() {
+            requestAnimationFrame(animate);
+            const elapsedTime = clock.getElapsedTime();
+
+            // 1. 平滑插值移動吉他位置與旋轉 (捲動敘事與登場動畫)
+            guitarGroup.position.x += (targetPosition.x - guitarGroup.position.x) * 0.06;
+            guitarGroup.position.y += ((targetPosition.y + Math.sin(elapsedTime * 1.5) * 0.05) - guitarGroup.position.y) * 0.06;
+            guitarGroup.position.z += (targetPosition.z - guitarGroup.position.z) * 0.06;
+
+            guitarGroup.rotation.x += (targetRotation.x - guitarGroup.rotation.x) * 0.06;
+            guitarGroup.rotation.y += (targetRotation.y - guitarGroup.rotation.y) * 0.06;
+            guitarGroup.rotation.z += (targetRotation.z - guitarGroup.rotation.z) * 0.06;
+
+            // 2. 爆炸圖組件位移插值 (投影片 4 - 包含護板、拾音器、搖座琴橋與琴頸分層展開)
+            const targetExplode = isExploded ? 1 : 0;
+            explodeFactor += (targetExplode - explodeFactor) * 0.08;
+
+            pickguardMesh.position.z = 0.165 + explodeFactor * 0.22;
+            pickupNeck.position.z = 0.195 + explodeFactor * 0.48;
+            pickupBridge.position.z = 0.195 + explodeFactor * 0.48;
+            bridgeGroup.position.z = 0.195 + explodeFactor * 0.68;
+            neckGroup.position.y = explodeFactor * 0.35;
+            neckGroup.position.z = explodeFactor * 0.25;
+
+            // 更新 3D 空間標註螢幕座標
+            updateAnnotationsPosition();
+
+            controls.update();
+            composer.render();
+        }
+
+        function onWindowResize() {
+            camera.aspect = window.innerWidth / window.innerHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(window.innerWidth, window.innerHeight);
+            composer.setSize(window.innerWidth, window.innerHeight);
+        }
+
+        // 啟動應用程式
+        window.onload = function () {
+            initThreeJS();
+            animate();
+        };
+    </script>
+</body>
+</html>
